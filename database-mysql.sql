@@ -229,7 +229,7 @@ CREATE TABLE `sitesetting` (
 
 LOCK TABLES `sitesetting` WRITE;
 /*!40000 ALTER TABLE `sitesetting` DISABLE KEYS */;
-INSERT INTO `sitesetting` VALUES ('contact','{\"note\": \"ศูนย์พัฒนาทักษะและการเรียนรู้ ICT เทศบาลนครขอนแก่น บริการพื้นที่การเรียนรู้ ห้องอบรมคอมพิวเตอร์ และให้คำปรึกษาด้านไอที\", \"email\": \"info.kkict@gmail.com\", \"hours\": \"อังคาร – อาทิตย์ เวลา 09:00 – 17:00 น. (หยุดวันจันทร์และวันหยุดนักขัตฤกษ์)\", \"phone\": \"084-583-0208\", \"lineId\": \"KKICT-Training\", \"lineUrl\": \"https://line.me/R/ti/g/sTeVI-fA9K\", \"location\": \"ชั้น 2 ตลาดสดเทศบาล 1 ถนนกลางเมือง ต.ในเมือง อ.เมืองขอนแก่น จ.ขอนแก่น 40000\"}','2026-11-24 08:44:12.574');
+INSERT INTO `sitesetting` VALUES ('contact','{\"note\": \"ศูนย์พัฒนาทักษะและการเรียนรู้ ICT เทศบาลนครขอนแก่น บริการพื้นที่การเรียนรู้ ห้องอบรมคอมพิวเตอร์ และให้คำปรึกษาด้านไอที\", \"email\": \"info.kkict@gmail.com\", \"hours\": \"เปิดทุกวัน เวลา 08.30 – 16.30 น. (ปิดให้บริการในวันหยุดนักขัตฤกษ์)\\nสอบถามเพิ่มเติม โทร. 084-583-0208 หรือติดตามประกาศวันหยุดได้ที่ Facebook KKICT\", \"phone\": \"084-583-0208\", \"lineId\": \"KKICT-Training\", \"lineUrl\": \"https://line.me/R/ti/g/sTeVI-fA9K\", \"location\": \"ชั้น 2 ตลาดสดเทศบาล 1 ถนนกลางเมือง ต.ในเมือง อ.เมืองขอนแก่น จ.ขอนแก่น 40000\"}','2026-11-30 10:08:00.000');
 /*!40000 ALTER TABLE `sitesetting` ENABLE KEYS */;
 UNLOCK TABLES;
 

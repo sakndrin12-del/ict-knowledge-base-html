@@ -1,10 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Router สำหรับรันทดสอบบนเครื่องด้วย PHP Built-in Web Server:
- *   php -S localhost:8000 router.php
- */
+
 
 $rawUri = $_SERVER['REQUEST_URI'] ?? '/';
 $uriPath = rawurldecode((string) parse_url($rawUri, PHP_URL_PATH));
@@ -58,7 +55,7 @@ if (preg_match('#^/uploads/([^/]+)$#', $uriPath, $m)) {
     return true;
 }
 
-// 3. ส่งคำขอ /api และ /api/... ทั้งหมดเข้าสู่ api.php
+
 if ($uriPath === '/api' || str_starts_with($uriPath, '/api/')) {
     $subPath = substr($uriPath, 4);
     $_SERVER['KKICT_API_PATH'] = ($subPath === '' || $subPath === false) ? '/' : $subPath;
@@ -66,13 +63,12 @@ if ($uriPath === '/api' || str_starts_with($uriPath, '/api/')) {
     return true;
 }
 
-// 4. รองรับหน้าแชร์ Open Graph (/share.php?id=...)
+
 if ($uriPath === '/share.php') {
     require __DIR__ . '/share.php';
     return true;
 }
 
-// 5. หน้าหลัก / หรือ /index.html
 if ($uriPath === '/' || $uriPath === '/index.html') {
     header('Content-Type: text/html; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
@@ -80,7 +76,7 @@ if ($uriPath === '/' || $uriPath === '/index.html') {
     return true;
 }
 
-// 6. ไฟล์ Static อื่นที่มีอยู่จริงและไม่ใช่ไฟล์ .php
+
 $candidate = realpath(__DIR__ . DIRECTORY_SEPARATOR . ltrim($uriPath, '/\\'));
 $rootReal = realpath(__DIR__);
 if (
