@@ -13,13 +13,15 @@ ict-knowledge-base-html-main/
 ├── config.php               # ค่าเชื่อมต่อฐานข้อมูล MySQL และ BASE_URL (ไม่นำขึ้น Git)
 ├── config.example.php       # ไฟล์ตัวอย่างการตั้งค่าสำหรับคัดลอกเป็น config.php
 ├── share.php                # หน้าสร้าง Open Graph (og:title, og:description, og:image, og:url) สำหรับแชร์ LINE / Facebook
-├── router.php               # ตัวกระจายเส้นทางสำหรับรันในเครื่องด้วย php -S localhost:8000 router.php
+├── router.php               # ตัวกระจายเส้นทางสำหรับรันในเครื่องและแชร์ในวง Wi-Fi (php -S 0.0.0.0:8000 router.php)
 ├── .htaccess                # กฎ Apache บนโฮสต์จริง (/api/... -> api.php) และป้องกันการเข้าถึง config.php / scripts/
 ├── .gitignore               # เพิกเฉย config.php และไฟล์ที่อัปโหลดใน uploads/
 ├── uploads/
 │   └── .htaccess            # ป้องกันการรันสคริปต์ PHP/CGI ทุกชนิดในโฟลเดอร์อัปโหลด
 ├── scripts/
-│   └── create-admin.php     # สคริปต์ CLI สำหรับสร้างบัญชีแอดมินใหม่หรือกู้คืนรหัสผ่าน
+│   ├── create-admin.php     # สคริปต์ CLI สำหรับสร้างบัญชีแอดมินใหม่หรือกู้คืนรหัสผ่าน
+│   ├── start-server.php     # สคริปต์รันเซิร์ฟเวอร์ LAN (0.0.0.0:8000) แสดงลิงก์ Wi-Fi และตรวจ Firewall อัตโนมัติ
+│   └── start-server.bat     # ไฟล์ดับเบิลคลิกบน Windows สำหรับรันเซิร์ฟเวอร์ Local + Wi-Fi LAN ทันที
 ├── database-mysql.sql       # โครงสร้างตารางทั้ง 9 ตารางและข้อมูลเริ่มต้น (utf8mb4)
 └── README.md                # คู่มือการติดตั้ง ใช้งาน อัปโหลดขึ้นโฮสต์ และรายการทดสอบ
 ```
@@ -87,12 +89,20 @@ ict-knowledge-base-html-main/
    - `DB_USER` = `'root'`
    - `DB_PASS` = รหัสผ่าน MySQL ของเครื่อง
    - `BASE_URL` = `'http://localhost:8000'`
-3. รันเซิร์ฟเวอร์ด้วยคำสั่ง:
-   ```powershell
-   php -S localhost:8000 router.php
-   ```
-4. เปิดเบราว์เซอร์ไปที่: **`http://localhost:8000`**
-   - แถบด้านบนขวาจะแสดงสถานะ **`● เชื่อมต่อ MySQL สด`**
+3. รันเซิร์ฟเวอร์ (รองรับทั้งเปิดดูบนเครื่องนี้ และให้เครื่องอื่นใน **Wi-Fi เดียวกัน** เข้าใช้งานได้ทันที):
+   - **วิธีที่แนะนำ (แสดงลิงก์ Wi-Fi และเช็ก Firewall ให้อัตโนมัติ):** ดับเบิลคลิกไฟล์ `scripts/start-server.bat` หรือรันใน PowerShell:
+     ```powershell
+     php scripts/start-server.php
+     ```
+     *(หากเครื่องอื่นใน Wi-Fi เดียวกันเข้าไม่ได้เพราะติด Windows Firewall ให้รัน `php scripts/start-server.php --open-firewall` ครั้งเดียวเพื่อเปิดพอร์ต TCP 8000)*
+   - **หรือรันด้วยคำสั่ง PHP โดยตรง:**
+     ```powershell
+     php -S 0.0.0.0:8000 router.php
+     ```
+4. เปิดเบราว์เซอร์ไปที่:
+   - บนเครื่องที่รันเซิร์ฟเวอร์: **`http://localhost:8000`**
+   - บนมือถือหรือคอมพิวเตอร์เครื่องอื่นใน Wi-Fi เดียวกัน: **`http://<IP เครื่องที่รัน>:8000`** (ดูลิงก์ที่แสดงตอนรัน `start-server.php`)
+   - แถบด้านบนขวาจะแสดงสถานะ **`● เชื่อมต่อ MySQL สด`** และลิงก์แชร์ (`share.php` / ปุ่มคัดลอกลิงก์) จะปรับเป็น IP ของวง Wi-Fi ให้อัตโนมัติ
 
 ---
 
