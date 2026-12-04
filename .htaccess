@@ -23,8 +23,8 @@ AddDefaultCharset UTF-8
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # ห้ามเข้าถึงโฟลเดอร์ scripts/ ผ่านเว็บเด็ดขาด (อนุญาตเฉพาะ CLI)
-  RewriteRule ^scripts(/|$) - [F,L]
+  # ห้ามเข้าถึงโฟลเดอร์ scripts/ และ backups/ ผ่านเว็บเด็ดขาด (อนุญาตเฉพาะ CLI)
+  RewriteRule ^(scripts|backups)(/|$) - [F,L]
 
   # ส่งต่อ Header Authorization (ถ้ามี) และส่ง /api/... ทั้งหมดไปที่ api.php
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

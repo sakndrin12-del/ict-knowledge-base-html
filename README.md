@@ -14,16 +14,19 @@ ict-knowledge-base-html-main/
 ├── config.example.php       # ไฟล์ตัวอย่างการตั้งค่าสำหรับคัดลอกเป็น config.php
 ├── share.php                # หน้าสร้าง Open Graph (og:title, og:description, og:image, og:url) สำหรับแชร์ LINE / Facebook
 ├── router.php               # ตัวกระจายเส้นทางสำหรับรันในเครื่องและแชร์ในวง Wi-Fi (php -S 0.0.0.0:8000 router.php)
-├── .htaccess                # กฎ Apache บนโฮสต์จริง (/api/... -> api.php) และป้องกันการเข้าถึง config.php / scripts/
-├── .gitignore               # เพิกเฉย config.php และไฟล์ที่อัปโหลดใน uploads/
+├── .htaccess                # กฎ Apache บนโฮสต์จริง (/api/... -> api.php) และป้องกันการเข้าถึง config.php / scripts/ / backups/
+├── .gitignore               # เพิกเฉย config.php, backups/ และไฟล์ที่อัปโหลดใน uploads/
 ├── uploads/
 │   └── .htaccess            # ป้องกันการรันสคริปต์ PHP/CGI ทุกชนิดในโฟลเดอร์อัปโหลด
+├── backups/                 # โฟลเดอร์เก็บไฟล์สำรองฐานข้อมูลอัตโนมัติ (สร้างโดย scripts/backup-db.php, ไม่นำขึ้น Git)
 ├── scripts/
 │   ├── create-admin.php     # สคริปต์ CLI สำหรับสร้างบัญชีแอดมินใหม่หรือกู้คืนรหัสผ่าน
+│   ├── backup-db.php        # สคริปต์ CLI สำรองฐานข้อมูล MySQL เป็นไฟล์ .sql พร้อมหมุนเวียนเก็บชุดล่าสุดอัตโนมัติ
+│   ├── reset-demo-stats.php # สคริปต์ CLI รีเซ็ตยอดเข้าชม/โหวต/คำค้นหาตัวอย่างก่อนวันเปิดใช้งานจริง (Dry-run เป็นค่าเริ่มต้น)
 │   ├── start-server.php     # สคริปต์รันเซิร์ฟเวอร์ LAN (0.0.0.0:8000) แสดงลิงก์ Wi-Fi และตรวจ Firewall อัตโนมัติ
 │   └── start-server.bat     # ไฟล์ดับเบิลคลิกบน Windows สำหรับรันเซิร์ฟเวอร์ Local + Wi-Fi LAN ทันที
-├── database-mysql.sql       # โครงสร้างตารางทั้ง 9 ตารางและข้อมูลเริ่มต้น (utf8mb4)
-└── README.md                # คู่มือการติดตั้ง ใช้งาน อัปโหลดขึ้นโฮสต์ และรายการทดสอบ
+├── database-mysql.sql       # โครงสร้างตารางทั้ง 10 ตารางและข้อมูลเริ่มต้น (utf8mb4)
+└── README.md                # คู่มือการติดตั้ง ใช้งาน อัปโหลดขึ้นโฮสต์ ส่งมอบงาน และรายการทดสอบ
 ```
 
 ---
@@ -67,7 +70,7 @@ ict-knowledge-base-html-main/
 1. เปิด **MySQL Workbench** เชื่อมต่อไปยัง `localhost:3306` (ผู้ใช้ `root`)
 2. ไปที่เมนู **Server → Data Import**
 3. เลือก **Import from Self-Contained File** แล้วเลือกไฟล์ `database-mysql.sql`
-4. กดปุ่ม **Start Import** (ภายในไฟล์มีการสร้างฐานข้อมูล `ict_knowledge_base` และตั้ง `SET FOREIGN_KEY_CHECKS` ให้อัตโนมัติครบทั้ง 9 ตาราง ได้แก่ `admins`, `categories`, `articles`, `article_feedback`, `article_view_daily`, `searchlog`, `sitesetting`, `login_attempts`, `audit_logs`)
+4. กดปุ่ม **Start Import** (ภายในไฟล์มีการสร้างฐานข้อมูล `ict_knowledge_base` และตั้ง `SET FOREIGN_KEY_CHECKS` ให้อัตโนมัติครบทั้ง 10 ตาราง ได้แก่ `admins`, `categories`, `articles`, `article_feedback`, `article_view_daily`, `searchlog`, `sitesetting`, `login_attempts`, `audit_logs`, `guide_requests`)
 
 ### วิธีที่ 2: ผ่านบรรทัดคำสั่ง (CLI)
 ```powershell
@@ -120,9 +123,10 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 ```
 *(หากกรอก `username` ที่มีอยู่แล้ว ระบบจะเปลี่ยนรหัสผ่านใหม่และปลดล็อก Rate Limit ของบัญชีนั้นให้ทันที)*
 
-### บัญชีเจ้าหน้าที่เริ่มต้นจาก `database-mysql.sql`
-- **บัญชีที่ 1:** Username `ict-admin` · Password `IctAdmin@2026!`
-*(หมายเหตุ: เมื่อต้องการเปลี่ยนรหัสผ่านใหม่ในหน้าตั้งค่า ระบบจะกำหนดให้รหัสใหม่ยาว 12–200 ตัวอักษร)*
+### การกำหนดและจัดการบัญชีเจ้าหน้าที่
+- **ความปลอดภัย:** เพื่อไม่ให้เปิดเผยรหัสผ่านในเอกสารและซอร์สโค้ด กรุณาตั้งรหัสผ่านบัญชีเจ้าหน้าที่ครั้งแรกผ่านคำสั่ง `php scripts/create-admin.php` ด้านบนก่อนเริ่มใช้งานจริง
+- หลังจากเข้าสู่ระบบจัดการได้แล้ว หัวหน้าศูนย์หรือเจ้าหน้าที่สามารถ **เพิ่มบัญชี / แก้ไขชื่อ / สุ่มรหัสผ่าน / รีเซ็ตรหัสผ่าน / ลบบัญชีเจ้าหน้าที่** ผ่านหน้าเว็บได้ทันทีที่เมนู **ตั้งค่า → จัดการบัญชีเจ้าหน้าที่**
+- *(ข้อกำหนดรหัสผ่าน: ยาว 12–200 ตัวอักษร เข้ารหัสด้วย `PASSWORD_BCRYPT` cost 12)*
 
 ---
 
@@ -158,6 +162,7 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 | `GET /api/articles/search` | ทั่วไป | `api.php` | ค้นหาบทความ + Live Autocomplete (`?autocomplete=1` ไม่ปั่น `searchlog`) รองรับคำพ้อง เช่น `ปริ้น` = `Printer/เครื่องพิมพ์`, `ไวไฟ` = `Wi-Fi` |
 | `GET /api/articles/{id}` | ทั่วไป / Admin | `api.php` | อ่านบทความ + นับยอดวิวรายวัน (หากส่ง `?preview=1` โดย Admin จะดูตัวอย่างได้ทุกสถานะและไม่นับวิว) |
 | `POST /api/articles/{id}/feedback` | ทั่วไป | `api.php` | โหวตคู่มือ "มีประโยชน์ / ยังไม่ตรงปัญหา" (ป้องกันโหวตซ้ำด้วย SHA-256 `voter_key`) |
+| `POST /api/guide-requests` | ทั่วไป | `api.php` | ส่งข้อเสนอหัวข้อคู่มือที่อยากให้ศูนย์เขียนเพิ่ม (จำกัด Rate Limit 5 ครั้ง / 15 นาที / IP hash) |
 | `GET /api/settings/contact` | ทั่วไป | `api.php` | ดึงข้อมูลช่องทางติดต่อศูนย์ ICT |
 | `GET /api/settings/announcement` | ทั่วไป | `api.php` | ดึงข้อมูลแถบประกาศแจ้งเตือนด่วนหน้าเว็บ (Announcement Banner) |
 | `GET /share.php?id={id}` | ทั่วไป / Bot | `share.php` | สร้าง `<meta property="og:...">` จาก MySQL และ `BASE_URL` สำหรับ LINE / Facebook แล้วพาเข้าหน้าอ่านบทความ |
@@ -170,6 +175,7 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 | `GET /api/admin/export/csv` | Admin | `api.php` | ส่งออก CSV ใส่ UTF-8 BOM (`type=articles`, `monthly`, `sixmonths`) เปิดใน Excel ภาษาไทยไม่เพี้ยน |
 | `GET /api/admin/export/backup` | Admin | `api.php` | ดาวน์โหลดไฟล์สำรองฐานข้อมูลทั้งระบบ (`?format=sql` หรือ `?format=json`) |
 | `GET /api/admin/audit-logs` | Admin | `api.php` | ดึงประวัติผู้สร้าง/ผู้แก้ไขและกิจกรรมผู้ดูแลระบบล่าสุด (Audit Trail) |
+| `GET/POST/PATCH/DELETE /api/admin/admins` | Admin (+ CSRF) | `api.php` | จัดการบัญชีเจ้าหน้าที่ (ดูรายชื่อ, เพิ่มบัญชีใหม่, แก้ไขชื่อ/รีเซ็ตรหัสผ่านพร้อมปลดล็อก Rate Limit, ลบบัญชีพร้อมป้องกันลบบัญชีตัวเอง/บัญชีสุดท้าย) |
 | `GET /api/admin/articles` | Admin | `api.php` | ดึงบทความทุกสถานะ (`DRAFT`, `PUBLISHED`, `HIDDEN`) พร้อมชื่อเจ้าหน้าที่ผู้สร้าง/แก้ไขล่าสุด |
 | `GET /api/admin/articles/{id}` | Admin | `api.php` | ดึงข้อมูลบทความสำหรับแก้ไข |
 | `POST /api/admin/articles` | Admin + CSRF | `api.php` | สร้างบทความใหม่ ย่อขนาดรูปอัตโนมัติไม่เกิน 1600px ด้วย GD (สูงสุด 5 รูป) และแนบไฟล์ PDF |
@@ -177,6 +183,7 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 | `DELETE /api/admin/articles/{id}` | Admin + CSRF | `api.php` | ลบบทความและลบไฟล์แนบที่ไม่มีบทความอื่นอ้างอิง |
 | `GET/POST/PATCH/DELETE /api/admin/categories` | Admin (+ CSRF) | `api.php` | จัดการหมวดหมู่ (ป้องกันการลบหมวดหมู่ที่ยังมีบทความอยู่) |
 | `GET/DELETE /api/admin/searches` | Admin (+ CSRF) | `api.php` | วิเคราะห์ กรองคำค้นที่ยังไม่พบบทความ (0 ผลลัพธ์) และลบประวัติคำค้นหา |
+| `GET/PATCH/DELETE /api/admin/guide-requests` | Admin (+ CSRF) | `api.php` | จัดการกล่องรับเรื่องคำขอหัวข้อคู่มือจากผู้ใช้งาน (เปลี่ยนสถานะรอจัดทำ/จัดทำแล้ว, กดเขียนคู่มือรองรับ, ลบรายการ) |
 | `PUT /api/admin/settings/contact` | Admin + CSRF | `api.php` | อัปเดตข้อมูลติดต่อศูนย์ ICT |
 | `PUT /api/admin/settings/announcement` | Admin + CSRF | `api.php` | เปิด/ปิดและตั้งค่าข้อความแถบประกาศแจ้งเตือนด่วนหน้าเว็บ |
 
@@ -200,7 +207,7 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 - [ ] **8. ระบบล็อกอิน Rate Limit & CSRF:**
   - หน้า Login ไม่มีแท็บ "ตั้งรหัสใหม่" แบบไม่ล็อกอินแล้ว
   - ทดลองกรอกรหัสผิดเกิน 10 ครั้งใน 15 นาที ระบบจะบล็อกด้วยข้อความแจ้งเตือน (`429`)
-  - ล็อกอินด้วยบัญชี `ict-admin` / `IctAdmin@2026!` เข้าสู่หน้าจัดการหลังบ้านได้ และกดออกจากระบบทำลาย Session ได้จริง
+  - ล็อกอินด้วยบัญชีเจ้าหน้าที่ที่ตั้งค่าไว้ผ่าน `scripts/create-admin.php` เข้าสู่หน้าจัดการหลังบ้านได้ และกดออกจากระบบทำลาย Session ได้จริง
 - [ ] **9. กราฟแท่ง 6 เดือน & พิมพ์รายงานครึ่งปี:**
   - บนหน้า Dashboard แสดงกราฟแท่ง Chart.js ย้อนหลัง 6 เดือน (ยอดเข้าชม + จำนวนบทความต่อเดือน) พร้อมตารางสรุป 6 เดือน
   - กดปุ่ม **`🖨 พิมพ์รายงาน`** หน้าตัวอย่างก่อนพิมพ์จะซ่อนแถบเมนูด้านข้างและแสดงหัวรายงานทางการ + กราฟแท่ง + ตารางสรุปพร้อมพิมพ์ลงกระดาษ A4
@@ -216,3 +223,48 @@ php scripts/create-admin.php kkict-staff "KkictSecure@2026!" "เจ้าหน
 - [ ] **14. แถบประกาศแจ้งเตือนด่วนหน้าเว็บ (Announcement Banner):** ในเมนู **ตั้งค่า** เปิดแถบประกาศแจ้งเตือน (เหลือง/ฟ้า/แดง) แล้วเปิดหน้าแรก จะเห็นแถบแจ้งเตือนแสดงด้านบนทันที
 - [ ] **15. บันทึกผู้แก้ไขล่าสุด (Audit Trail):** ในตารางจัดการบทความ หน้าแก้ไขบทความ และตารางประวัติในหน้าตั้งค่า แสดงชื่อเจ้าหน้าที่ผู้สร้าง/แก้ไขล่าสุดครบถ้วน
 - [ ] **16. สำรองข้อมูลฐานข้อมูล (.sql / .json) & ย่อรูป GD อัตโนมัติ:** กดปุ่มดาวน์โหลดไฟล์สำรอง `.sql` และ `.json` ในหน้าตั้งค่าได้ทันที และเมื่ออัปโหลดภาพถ่ายขนาดใหญ่เกิน `1600px` ระบบจะย่อสัดส่วนภาพไม่ให้เกิน `1600px` และบีบอัดให้อัตโนมัติ
+- [ ] **17. คำถามที่พบบ่อย (FAQ), เสนอหัวข้อคู่มือ, หน้า 404 และ PDPA:** หน้าแรกเปิด-ปิด FAQ Accordion ได้, หน้าคลังคู่มือส่งฟอร์มเสนอหัวข้อคู่มือแล้วปรากฏในหน้า Admin เมนู **คำค้นหา**, ลิงก์ `#article-9999` แสดงการ์ด 404 ชัดเจน และปุ่มนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ที่ส่วนท้ายเปิดรายละเอียดได้ครบถ้วน
+
+---
+
+## 9. คู่มือส่งมอบงานสำหรับเจ้าหน้าที่ศูนย์ ICT (Staff Handover Guide)
+
+คู่มือสรุปขั้นตอนปฏิบัติงานประจำวันและการดูแลรักษาเซิร์ฟเวอร์สำหรับเจ้าหน้าที่ศูนย์พัฒนาทักษะและการเรียนรู้ ICT เทศบาลนครขอนแก่น:
+
+### 9.1 การเปิดใช้งานประจำวัน (Local / วง Wi-Fi ศูนย์)
+1. ตรวจสอบว่าบริการ **MySQL Server** ทำงานอยู่
+2. ดับเบิลคลิกไฟล์ `scripts/start-server.bat` (หรือรัน `php scripts/start-server.php` ใน PowerShell)
+3. หน้าต่างจะแสดง URL สำหรับเปิดใช้งานบนเครื่อง (`http://localhost:8000`) และ URL สำหรับอุปกรณ์อื่นในวง Wi-Fi เดียวกัน (`http://<IP>:8000`)
+
+### 9.2 การจัดการเนื้อหา คำขอคู่มือ และบัญชีเจ้าหน้าที่
+- **เพิ่ม/แก้ไขคู่มือ:** เข้าสู่ระบบเจ้าหน้าที่ → เมนู **จัดการบทความ** → แนบรูปประกอบได้สูงสุด 5 รูป (ระบบย่อภาพและบีบอัดให้อัตโนมัติ) และแนบไฟล์คู่มือ PDF ไม่เกิน 15 MB
+- **รับเรื่องคำขอคู่มือจากประชาชน:** เมนู **คำค้นหา** → ดูตาราง **รายการเสนอหัวข้อคู่มือจากผู้ใช้งาน** กดปุ่ม `+ เขียนคู่มือรองรับ` เพื่อเปิดหน้าเขียนบทความพร้อมหัวข้อได้ทันที และกด `ทำเสร็จแล้ว` เมื่อเผยแพร่คู่มือเรียบร้อย
+- **จัดการบัญชีเจ้าหน้าที่:** เมนู **ตั้งค่า → จัดการบัญชีเจ้าหน้าที่** เพื่อเพิ่มบัญชีเจ้าหน้าที่ใหม่ สุ่มรหัสผ่านปลอดภัย รีเซ็ตรหัสผ่าน หรือลบบัญชีเดิม (ระบบป้องกันการลบบัญชีที่กำลังใช้งานอยู่และบัญชีสุดท้าย)
+- **กู้คืนรหัสผ่านกรณีลืมรหัส (CLI):** รันคำสั่งใน PowerShell บนเครื่องเซิร์ฟเวอร์:
+  ```powershell
+  php scripts/create-admin.php <username> "<รหัสผ่านใหม่ยาวอย่างน้อย12ตัว>" "<ชื่อ-นามสกุล>"
+  ```
+
+### 9.3 การสำรองข้อมูลฐานข้อมูลอัตโนมัติ (Automated Backup)
+- **สำรองข้อมูลทันทีด้วยคำสั่ง CLI:**
+  ```powershell
+  php scripts/backup-db.php
+  ```
+  ระบบจะบันทึกไฟล์ SQL ครบทุกตาราง (UTF-8) ไว้ในโฟลเดอร์ `backups/kkict-backup-YYYYMMDD-HHMMSS.sql` และหมุนเวียนเก็บไว้ล่าสุด 8 ชุดโดยอัตโนมัติ (ปรับจำนวนชุดได้ด้วย `--keep=12`)
+- **ตั้งเวลาสำรองอัตโนมัติทุกสัปดาห์บน Windows (Task Scheduler):**
+  1. เปิด **Task Scheduler** → **Create Basic Task** ตั้งชื่อเช่น `KKICT Weekly DB Backup`
+  2. เลือกความถี่ **Weekly** (เช่น ทุกวันศุกร์ เวลา 17:00 น.)
+  3. Action: **Start a program** → Program/script: `php.exe` → Add arguments: `scripts/backup-db.php` → Start in: พาธโฟลเดอร์โปรเจกต์
+- **หมายเหตุ:** โฟลเดอร์ `backups/` และ `uploads/` แนะนำให้คัดลอกสำรองออกไปยัง External Drive หรือ Cloud ของเทศบาลเดือนละครั้ง
+
+### 9.4 การล้างสถิติทดสอบก่อนวันเปิดให้บริการจริง (Launch Day)
+ก่อนเปิดรับผู้ใช้งานจริง สามารถล้างเฉพาะตัวเลขสถิติทดสอบ (`view_count`, `article_view_daily`, `article_feedback`, `searchlog`) โดย **ไม่กระทบ** บทความ หมวดหมู่ บัญชีเจ้าหน้าที่ หรือการตั้งค่าศูนย์:
+1. ตรวจสอบตัวเลขปัจจุบันแบบปลอดภัยก่อน (โหมด Dry-run ไม่ลบข้อมูล):
+   ```powershell
+   php scripts/reset-demo-stats.php
+   ```
+2. เมื่อพร้อมเปิดใช้งานจริง ให้ยืนยันด้วยแฟล็ก `--confirm`:
+   ```powershell
+   php scripts/reset-demo-stats.php --confirm
+   ```
+3. ตรวจสอบ `config.php` บนเซิร์ฟเวอร์จริงให้ตั้ง `BASE_URL` เป็น `https://...`, เปลี่ยน `VOTER_HASH_SALT` เป็นค่าสุ่ม 64 ตัวอักษร และเปิดใช้งาน HTTPS เสมอ

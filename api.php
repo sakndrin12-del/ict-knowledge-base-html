@@ -2326,6 +2326,203 @@ function handleAdminDeleteSearches(PDO $pdo): never
     sendJson(['ok' => false, 'message' => 'กรุณาระบุคำค้นหาที่ต้องการลบ'], 400);
 }
 
+function ensureGuideRequestsTable(PDO $pdo): void
+{
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS `guide_requests` (
+            `request_id` INT NOT NULL AUTO_INCREMENT,
+            `topic` VARCHAR(200) NOT NULL,
+            `detail` TEXT NULL,
+            `requester_name` VARCHAR(120) NULL,
+            `department` VARCHAR(160) NULL,
+            `status` ENUM(\'PENDING\', \'DONE\') NOT NULL DEFAULT \'PENDING\',
+            `ip_hash` VARCHAR(64) NULL,
+            `handled_by` VARCHAR(160) NULL,
+            `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+            `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+            PRIMARY KEY (`request_id`),
+            KEY `idx_guide_requests_status_created` (`status`, `created_at`),
+            KEY `idx_guide_requests_ip_created` (`ip_hash`, `created_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ');
+}
+
+function handleCreateGuideRequest(PDO $pdo): never
+{
+    ensureGuideRequestsTable($pdo);
+
+    $body = readJsonBody();
+    $topic = trim((string) ($body['topic'] ?? ''));
+    $detail = trim((string) ($body['detail'] ?? ''));
+    $requesterName = trim((string) ($body['requesterName'] ?? ''));
+    $department = trim((string) ($body['department'] ?? ''));
+
+    if (mb_strlen($topic, 'UTF-8') < 3 || mb_strlen($topic, 'UTF-8') > 200) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'กรุณาระบุชื่อหัวข้อคู่มือที่ต้องการ (3–200 ตัวอักษร)',
+        ], 400);
+    }
+    if (mb_strlen($detail, 'UTF-8') > 800) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'รายละเอียดเพิ่มเติมต้องไม่เกิน 800 ตัวอักษร',
+        ], 400);
+    }
+    if (mb_strlen($requesterName, 'UTF-8') > 120) {
+        $requesterName = mb_substr($requesterName, 0, 120, 'UTF-8');
+    }
+    if (mb_strlen($department, 'UTF-8') > 160) {
+        $department = mb_substr($department, 0, 160, 'UTF-8');
+    }
+
+    $salt = defined('VOTER_HASH_SALT') ? VOTER_HASH_SALT : 'kkict-req-salt';
+    $ipHash = hash('sha256', $salt . '|req:' . getClientIp());
+
+    $chkStmt = $pdo->prepare('
+        SELECT COUNT(*) FROM guide_requests
+        WHERE ip_hash = :iph AND created_at >= (NOW() - INTERVAL 15 MINUTE)
+    ');
+    $chkStmt->execute([':iph' => $ipHash]);
+    if ((int) $chkStmt->fetchColumn() >= 5) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'ส่งคำขอมากเกินกำหนดชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        ], 429);
+    }
+
+    $stmt = $pdo->prepare('
+        INSERT INTO guide_requests (topic, detail, requester_name, department, status, ip_hash, created_at, updated_at)
+        VALUES (:topic, :detail, :rname, :dept, \'PENDING\', :iph, NOW(6), NOW(6))
+    ');
+    $stmt->execute([
+        ':topic'  => $topic,
+        ':detail' => $detail !== '' ? $detail : null,
+        ':rname'  => $requesterName !== '' ? $requesterName : null,
+        ':dept'   => $department !== '' ? $department : null,
+        ':iph'    => $ipHash,
+    ]);
+
+    sendJson([
+        'ok'        => true,
+        'requestId' => (int) $pdo->lastInsertId(),
+        'message'   => 'รับเรื่องเสนอหัวข้อคู่มือเรียบร้อยแล้ว เจ้าหน้าที่ศูนย์ ICT จะพิจารณานำไปจัดทำต่อไป',
+    ], 201);
+}
+
+function handleAdminGetGuideRequests(PDO $pdo): never
+{
+    requireStaffAuth($pdo);
+    ensureGuideRequestsTable($pdo);
+
+    $statusFilter = strtoupper(trim((string) ($_GET['status'] ?? 'ALL')));
+    if (!in_array($statusFilter, ['ALL', 'PENDING', 'DONE'], true)) {
+        $statusFilter = 'ALL';
+    }
+
+    $sql = '
+        SELECT request_id, topic, detail, requester_name, department, status, handled_by, created_at, updated_at
+        FROM guide_requests
+    ';
+    $params = [];
+    if ($statusFilter !== 'ALL') {
+        $sql .= ' WHERE status = :st';
+        $params[':st'] = $statusFilter;
+    }
+    $sql .= ' ORDER BY CASE WHEN status = \'PENDING\' THEN 0 ELSE 1 END ASC, created_at DESC LIMIT 120';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+
+    $pendingCount = (int) $pdo->query("SELECT COUNT(*) FROM guide_requests WHERE status = 'PENDING'")->fetchColumn();
+    $doneCount = (int) $pdo->query("SELECT COUNT(*) FROM guide_requests WHERE status = 'DONE'")->fetchColumn();
+
+    $items = array_map(static fn(array $r): array => [
+        'requestId'     => (int) $r['request_id'],
+        'topic'         => (string) $r['topic'],
+        'detail'        => $r['detail'] !== null ? (string) $r['detail'] : '',
+        'requesterName' => $r['requester_name'] !== null ? (string) $r['requester_name'] : '',
+        'department'    => $r['department'] !== null ? (string) $r['department'] : '',
+        'status'        => (string) $r['status'],
+        'handledBy'     => $r['handled_by'] !== null ? (string) $r['handled_by'] : '',
+        'createdAt'     => toIsoDate((string) $r['created_at']),
+        'updatedAt'     => toIsoDate((string) $r['updated_at']),
+    ], $rows);
+
+    sendJson([
+        'items'   => $items,
+        'summary' => [
+            'total'   => $pendingCount + $doneCount,
+            'pending' => $pendingCount,
+            'done'    => $doneCount,
+        ],
+    ]);
+}
+
+function handleAdminUpdateGuideRequest(PDO $pdo, int $requestId): never
+{
+    $admin = requireStaffAuth($pdo);
+    verifyCsrfToken();
+    ensureGuideRequestsTable($pdo);
+
+    $body = readJsonBody();
+    $newStatus = strtoupper(trim((string) ($body['status'] ?? '')));
+    if (!in_array($newStatus, ['PENDING', 'DONE'], true)) {
+        sendJson(['ok' => false, 'message' => 'สถานะคำขอไม่ถูกต้อง (รองรับ PENDING หรือ DONE)'], 400);
+    }
+
+    $chk = $pdo->prepare('SELECT request_id, topic FROM guide_requests WHERE request_id = :id LIMIT 1');
+    $chk->execute([':id' => $requestId]);
+    $existing = $chk->fetch();
+    if (!$existing) {
+        sendJson(['ok' => false, 'message' => 'ไม่พบรายการคำขอคู่มือที่ระบุ'], 404);
+    }
+
+    $actor = formatAdminActorLabel($admin);
+    $upd = $pdo->prepare('
+        UPDATE guide_requests
+        SET status = :st, handled_by = :hb, updated_at = NOW(6)
+        WHERE request_id = :id
+    ');
+    $upd->execute([
+        ':st' => $newStatus,
+        ':hb' => $newStatus === 'DONE' ? $actor : null,
+        ':id' => $requestId,
+    ]);
+
+    $statusText = $newStatus === 'DONE' ? 'จัดทำแล้ว' : 'รอจัดทำ';
+    logAdminAction($pdo, $admin, 'UPDATE_GUIDE_REQUEST', 'guide_request', $requestId, "เปลี่ยนสถานะคำขอ '{$existing['topic']}' เป็น {$statusText}");
+
+    sendJson([
+        'ok'        => true,
+        'requestId' => $requestId,
+        'status'    => $newStatus,
+        'handledBy' => $newStatus === 'DONE' ? $actor : '',
+    ]);
+}
+
+function handleAdminDeleteGuideRequest(PDO $pdo, int $requestId): never
+{
+    $admin = requireStaffAuth($pdo);
+    verifyCsrfToken();
+    ensureGuideRequestsTable($pdo);
+
+    $chk = $pdo->prepare('SELECT request_id, topic FROM guide_requests WHERE request_id = :id LIMIT 1');
+    $chk->execute([':id' => $requestId]);
+    $existing = $chk->fetch();
+    if (!$existing) {
+        sendJson(['ok' => false, 'message' => 'ไม่พบรายการคำขอคู่มือที่ระบุ'], 404);
+    }
+
+    $del = $pdo->prepare('DELETE FROM guide_requests WHERE request_id = :id');
+    $del->execute([':id' => $requestId]);
+
+    logAdminAction($pdo, $admin, 'DELETE_GUIDE_REQUEST', 'guide_request', $requestId, "ลบรายการคำขอคู่มือ: {$existing['topic']}");
+
+    sendJson(['ok' => true, 'deleted' => $requestId]);
+}
+
 function handleAdminUpdateContactSettings(PDO $pdo): never
 {
     $admin = requireStaffAuth($pdo);
@@ -2434,6 +2631,260 @@ function handleAdminGetAuditLogs(PDO $pdo): never
     }
 }
 
+function handleAdminGetAdmins(PDO $pdo): never
+{
+    $current = requireStaffAuth($pdo);
+    $currentId = (int) $current['admin_id'];
+
+    $stmt = $pdo->query('
+        SELECT admin_id, username, fullname, created_at
+        FROM admins
+        ORDER BY admin_id ASC
+    ');
+    $rows = $stmt->fetchAll();
+
+    // นับจำนวนกิจกรรมจาก audit_logs (ถ้ามีตาราง)
+    $activityMap = [];
+    try {
+        $aStmt = $pdo->query('SELECT admin_id, COUNT(*) AS cnt FROM audit_logs WHERE admin_id IS NOT NULL GROUP BY admin_id');
+        foreach ($aStmt->fetchAll() as $ar) {
+            $activityMap[(int) $ar['admin_id']] = (int) $ar['cnt'];
+        }
+    } catch (Throwable) {
+        // ข้ามหากยังไม่มีตาราง audit_logs
+    }
+
+    $items = [];
+    foreach ($rows as $r) {
+        $aid = (int) $r['admin_id'];
+        $items[] = [
+            'adminId'       => $aid,
+            'username'      => (string) $r['username'],
+            'fullname'      => (string) $r['fullname'],
+            'createdAt'     => toIsoDate($r['created_at'] ?? null),
+            'isCurrent'     => $aid === $currentId,
+            'activityCount' => $activityMap[$aid] ?? 0,
+        ];
+    }
+
+    sendJson([
+        'ok'             => true,
+        'currentAdminId' => $currentId,
+        'items'          => $items,
+    ]);
+}
+
+function handleAdminCreateAdmin(PDO $pdo): never
+{
+    $current = requireStaffAuth($pdo);
+    verifyCsrfToken();
+
+    $body            = readJsonBody();
+    $username        = trim((string) ($body['username'] ?? ''));
+    $fullname        = trim((string) ($body['fullname'] ?? ''));
+    $password        = (string) ($body['password'] ?? '');
+    $confirmPassword = array_key_exists('confirmPassword', $body)
+        ? (string) $body['confirmPassword']
+        : $password;
+
+    if (!preg_match('/^[a-zA-Z0-9._-]{3,80}$/', $username)) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'ชื่อผู้ใช้ต้องยาว 3–80 ตัวอักษร (ใช้ภาษาอังกฤษ ตัวเลข จุด ขีดกลาง หรือขีดล่างเท่านั้น)',
+        ], 400);
+    }
+
+    $nameLen = mb_strlen($fullname, 'UTF-8');
+    if ($nameLen < 1 || $nameLen > 160) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'กรุณากรอกชื่อ-นามสกุลเจ้าหน้าที่ (ไม่เกิน 160 ตัวอักษร)',
+        ], 400);
+    }
+
+    $passLen = mb_strlen($password, 'UTF-8');
+    if ($passLen < 12 || $passLen > 200) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'รหัสผ่านต้องมีความยาวตั้งแต่ 12 ถึง 200 ตัวอักษร',
+        ], 400);
+    }
+
+    if ($password !== $confirmPassword) {
+        sendJson([
+            'ok'      => false,
+            'message' => 'รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน',
+        ], 400);
+    }
+
+    $dupStmt = $pdo->prepare('SELECT admin_id FROM admins WHERE LOWER(username) = LOWER(:u) LIMIT 1');
+    $dupStmt->execute([':u' => $username]);
+    if ($dupStmt->fetch()) {
+        sendJson([
+            'ok'      => false,
+            'message' => "ชื่อผู้ใช้ '{$username}' มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น",
+        ], 409);
+    }
+
+    $hash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+    $ins = $pdo->prepare('
+        INSERT INTO admins (username, password_hash, fullname, created_at)
+        VALUES (:u, :h, :f, NOW(6))
+    ');
+    $ins->execute([
+        ':u' => $username,
+        ':h' => $hash,
+        ':f' => $fullname,
+    ]);
+    $newId = (int) $pdo->lastInsertId();
+
+    logAdminAction($pdo, $current, 'CREATE_ADMIN', 'admin', $newId, "เพิ่มบัญชีเจ้าหน้าที่ใหม่: {$fullname} ({$username})");
+
+    sendJson([
+        'ok'      => true,
+        'message' => "สร้างบัญชีเจ้าหน้าที่ '{$username}' เรียบร้อยแล้ว",
+        'item'    => [
+            'adminId'   => $newId,
+            'username'  => $username,
+            'fullname'  => $fullname,
+            'isCurrent' => false,
+        ],
+    ], 201);
+}
+
+function handleAdminUpdateAdmin(PDO $pdo, int $targetId): never
+{
+    $current = requireStaffAuth($pdo);
+    verifyCsrfToken();
+
+    $findStmt = $pdo->prepare('SELECT admin_id, username, fullname FROM admins WHERE admin_id = :id LIMIT 1');
+    $findStmt->execute([':id' => $targetId]);
+    $target = $findStmt->fetch();
+    if (!$target) {
+        sendJson(['ok' => false, 'message' => 'ไม่พบบัญชีเจ้าหน้าที่ที่ต้องการแก้ไข'], 404);
+    }
+
+    $body            = readJsonBody();
+    $fullname        = trim((string) ($body['fullname'] ?? $target['fullname']));
+    $newPassword     = (string) ($body['newPassword'] ?? '');
+    $confirmPassword = array_key_exists('confirmPassword', $body)
+        ? (string) $body['confirmPassword']
+        : $newPassword;
+
+    $nameLen = mb_strlen($fullname, 'UTF-8');
+    if ($nameLen < 1 || $nameLen > 160) {
+        sendJson(['ok' => false, 'message' => 'กรุณากรอกชื่อ-นามสกุลเจ้าหน้าที่ (ไม่เกิน 160 ตัวอักษร)'], 400);
+    }
+
+    $changingPass = $newPassword !== '';
+    if ($changingPass) {
+        $passLen = mb_strlen($newPassword, 'UTF-8');
+        if ($passLen < 12 || $passLen > 200) {
+            sendJson(['ok' => false, 'message' => 'รหัสผ่านใหม่ต้องมีความยาวตั้งแต่ 12 ถึง 200 ตัวอักษร'], 400);
+        }
+        if ($newPassword !== $confirmPassword) {
+            sendJson(['ok' => false, 'message' => 'รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน'], 400);
+        }
+
+        $hash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
+        $upd = $pdo->prepare('UPDATE admins SET fullname = :f, password_hash = :h WHERE admin_id = :id');
+        $upd->execute([
+            ':f'  => $fullname,
+            ':h'  => $hash,
+            ':id' => $targetId,
+        ]);
+
+        // ปลดล็อก Rate Limit ของบัญชีนี้ทันทีเมื่อรีเซ็ตรหัสผ่าน
+        try {
+            $clr = $pdo->prepare('DELETE FROM login_attempts WHERE LOWER(username) = LOWER(:u)');
+            $clr->execute([':u' => (string) $target['username']]);
+        } catch (Throwable) {
+        }
+
+        logAdminAction(
+            $pdo,
+            $current,
+            'RESET_ADMIN_PASSWORD',
+            'admin',
+            $targetId,
+            "อัปเดตข้อมูลและตั้งรหัสผ่านใหม่ให้บัญชี {$fullname} ({$target['username']})"
+        );
+    } else {
+        $upd = $pdo->prepare('UPDATE admins SET fullname = :f WHERE admin_id = :id');
+        $upd->execute([
+            ':f'  => $fullname,
+            ':id' => $targetId,
+        ]);
+
+        logAdminAction(
+            $pdo,
+            $current,
+            'UPDATE_ADMIN',
+            'admin',
+            $targetId,
+            "แก้ไขชื่อเจ้าหน้าที่เป็น {$fullname} ({$target['username']})"
+        );
+    }
+
+    sendJson([
+        'ok'      => true,
+        'message' => $changingPass
+            ? "อัปเดตข้อมูลและรีเซ็ตรหัสผ่านของ '{$target['username']}' เรียบร้อยแล้ว"
+            : "อัปเดตชื่อเจ้าหน้าที่ของ '{$target['username']}' เรียบร้อยแล้ว",
+        'item'    => [
+            'adminId'   => $targetId,
+            'username'  => (string) $target['username'],
+            'fullname'  => $fullname,
+            'isCurrent' => $targetId === (int) $current['admin_id'],
+        ],
+    ]);
+}
+
+function handleAdminDeleteAdmin(PDO $pdo, int $targetId): never
+{
+    $current = requireStaffAuth($pdo);
+    verifyCsrfToken();
+
+    if ($targetId === (int) $current['admin_id']) {
+        sendJson(['ok' => false, 'message' => 'ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบใช้งานอยู่ได้'], 400);
+    }
+
+    $totalAdmins = (int) $pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
+    if ($totalAdmins <= 1) {
+        sendJson(['ok' => false, 'message' => 'ต้องมีบัญชีเจ้าหน้าที่ในระบบอย่างน้อย 1 บัญชี'], 400);
+    }
+
+    $findStmt = $pdo->prepare('SELECT admin_id, username, fullname FROM admins WHERE admin_id = :id LIMIT 1');
+    $findStmt->execute([':id' => $targetId]);
+    $target = $findStmt->fetch();
+    if (!$target) {
+        sendJson(['ok' => false, 'message' => 'ไม่พบบัญชีเจ้าหน้าที่ที่ต้องการลบ'], 404);
+    }
+
+    $del = $pdo->prepare('DELETE FROM admins WHERE admin_id = :id');
+    $del->execute([':id' => $targetId]);
+
+    try {
+        $clr = $pdo->prepare('DELETE FROM login_attempts WHERE LOWER(username) = LOWER(:u)');
+        $clr->execute([':u' => (string) $target['username']]);
+    } catch (Throwable) {
+    }
+
+    logAdminAction(
+        $pdo,
+        $current,
+        'DELETE_ADMIN',
+        'admin',
+        $targetId,
+        "ลบบัญชีเจ้าหน้าที่: {$target['fullname']} ({$target['username']})"
+    );
+
+    sendJson([
+        'ok'      => true,
+        'message' => "ลบบัญชีเจ้าหน้าที่ '{$target['username']}' เรียบร้อยแล้ว",
+    ]);
+}
+
 function handleAdminExportBackup(PDO $pdo): never
 {
     $admin  = requireStaffAuth($pdo);
@@ -2453,6 +2904,7 @@ function handleAdminExportBackup(PDO $pdo): never
         'article_feedback',
         'article_view_daily',
         'searchlog',
+        'guide_requests',
         'sitesetting',
         'login_attempts',
         'audit_logs',
@@ -2719,6 +3171,9 @@ if ($method === 'GET' && $route === '/settings/contact') {
 if ($method === 'GET' && $route === '/settings/announcement') {
     handleGetAnnouncementSettings($pdo);
 }
+if ($method === 'POST' && $route === '/guide-requests') {
+    handleCreateGuideRequest($pdo);
+}
 
 // --- Auth Routes ---
 if ($method === 'POST' && $route === '/auth/login') {
@@ -2749,6 +3204,18 @@ if ($method === 'GET' && $route === '/admin/export/backup') {
 }
 if ($method === 'GET' && $route === '/admin/audit-logs') {
     handleAdminGetAuditLogs($pdo);
+}
+if ($method === 'GET' && $route === '/admin/admins') {
+    handleAdminGetAdmins($pdo);
+}
+if ($method === 'POST' && $route === '/admin/admins') {
+    handleAdminCreateAdmin($pdo);
+}
+if ($method === 'PATCH' && preg_match('#^/admin/admins/(\d+)$#', $route, $m)) {
+    handleAdminUpdateAdmin($pdo, (int) $m[1]);
+}
+if ($method === 'DELETE' && preg_match('#^/admin/admins/(\d+)$#', $route, $m)) {
+    handleAdminDeleteAdmin($pdo, (int) $m[1]);
 }
 if ($method === 'GET' && $route === '/admin/articles') {
     handleAdminGetArticles($pdo);
@@ -2783,6 +3250,15 @@ if ($method === 'GET' && $route === '/admin/searches') {
 }
 if ($method === 'DELETE' && $route === '/admin/searches') {
     handleAdminDeleteSearches($pdo);
+}
+if ($method === 'GET' && $route === '/admin/guide-requests') {
+    handleAdminGetGuideRequests($pdo);
+}
+if ($method === 'PATCH' && preg_match('#^/admin/guide-requests/(\d+)$#', $route, $m)) {
+    handleAdminUpdateGuideRequest($pdo, (int) $m[1]);
+}
+if ($method === 'DELETE' && preg_match('#^/admin/guide-requests/(\d+)$#', $route, $m)) {
+    handleAdminDeleteGuideRequest($pdo, (int) $m[1]);
 }
 if ($method === 'PUT' && $route === '/admin/settings/contact') {
     handleAdminUpdateContactSettings($pdo);

@@ -13,6 +13,7 @@ if ($uriPath === '') {
 $blockedPatterns = [
     '#^/(?:config\.php|config\.example\.php|router\.php|database-mysql\.sql)$#i',
     '#^/scripts(?:/|$)#i',
+    '#^/backups(?:/|$)#i',
     '#(?:^|/)\.#', // บล็อกไฟล์ขึ้นต้นด้วยจุด เช่น .htaccess, .gitignore, .git
 ];
 foreach ($blockedPatterns as $pattern) {

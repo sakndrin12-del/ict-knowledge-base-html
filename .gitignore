@@ -5,6 +5,9 @@
 /uploads/*
 !/uploads/.htaccess
 
+# ไฟล์สำรองฐานข้อมูลอัตโนมัติจาก scripts/backup-db.php (ห้ามนำขึ้น Git)
+/backups/
+
 # ไฟล์ระบบปฏิบัติการและ Editor
 .DS_Store
 Thumbs.db
